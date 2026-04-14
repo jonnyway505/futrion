@@ -1,0 +1,18 @@
+{
+  "name": "futrion-server",
+  "version": "1.0.0",
+  "description": "Futrion backend server",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "author": "Jonny",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "express": "^4.18.2",
+    "socket.io": "^4.8.3"
+  }
+}

@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Futrion Trading Arena</title>
+  <style>
+    body {
+      font-family: Arial;
+      background: #0f172a;
+      color: white;
+      text-align: center;
+    }
+
+    .box {
+      background: #1e293b;
+      padding: 20px;
+      margin: 10px auto;
+      width: 300px;
+      border-radius: 10px;
+    }
+
+    button {
+      padding: 15px;
+      margin: 10px;
+      width: 100px;
+      font-size: 16px;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    .up { background: green; }
+    .down { background: red; }
+  </style>
+</head>
+
+<body>
+
+<h2>📊 Futrion BTC Arena</h2>
+
+<div class="box">
+  <p>👤 User: <span id="user"></span></p>
+  <p>💰 Balance: <span id="balance"></span></p>
+  <p>👥 Players: <span id="players"></span></p>
+  <p>💰 Pool: <span id="pool"></span></p>
+</div>
+
+<div class="box">
+  <p>Status: <span id="status"></span></p>
+  <p>Time: <span id="time"></span>s</p>
+  <p>Start Price: <span id="price"></span></p>
+  <p>Result: <span id="result"></span></p>
+</div>
+<div class="box">
+  <input type="number" id="amount" value="10" min="1" max="100">
+  <br><br>
+  <button class="up" onclick="join('up')">📈 UP</button>
+  <button class="down" onclick="join('down')">📉 DOWN</button>
+</div>
+<div class="box">
+  <p>📊 History:</p>
+  <div id="history"></div>
+</div>
+<div class="box">
+  <p>👥 Players</p>
+  <div id="playersList"></div>
+</div>
+<div class="box">
+  <p>🏆 Leaderboard</p>
+  <div id="leaderboard"></div>
+</div>
+<div class="box">
+  <canvas id="chart" width="300" height="200"></canvas>
+</div>
+<p id="myBet"></p>
+<p id="summary"></p>
+
+<audio id="clickSound" src="click.mp3"></audio>
+<audio id="winSound" src="win.wav"></audio>
+<audio id="loseSound" src="lose.wav"></audio>
+
+<!-- ✅ ONLY ONE SOCKET SCRIPT -->
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+const API = "http://localhost:3000";
+const winSound = document.getElementById("winSound");
+const loseSound = document.getElementById("loseSound");
+
+let userId = "jonny";
+
+let chart;
+let priceData = [];
+let labels = [];
+let myChoice = null;
+let hasJoined = false;
+let resultPlayed = false;
+
+function initChart() {
+  const ctx = document.getElementById("chart").getContext("2d");
+
+  chart = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: labels,
+        datasets: [{
+        label: "BTC Price",
+        data: priceData,
+        borderWidth: 2,
+        tension: 0.2,
+        borderColor: "lime"
+        }]
+    },
+    options: {
+      scales: {
+        y: {
+          beginAtZero: false
+        }
+      }
+    }
+  });
+}
+
+initChart();
+
+if (priceData.length > 1) {
+  const last = priceData[priceData.length - 1];
+  const prev = priceData[priceData.length - 2];
+
+  chart.data.datasets[0].borderColor =
+    last > prev ? "lime" : "red";
+}
+
+
+// ✅ create socket ONCE
+const socket = io();
+
+socket.on("connect", () => {
+  console.log("✅ Connected!");
+});
+
+socket.on("gameUpdate", (data) => {
+  console.log("LIVE:", data);
+
+  document.getElementById("status").innerText = data.status;
+  document.getElementById("time").innerText = data.timeLeft;
+  document.getElementById("price").innerText = data.startPrice;
+  document.getElementById("result").innerText = data.result || "-";
+
+  // ✅ GET BUTTONS HERE (safe)
+  const upBtn = document.querySelector(".up");
+  const downBtn = document.querySelector(".down");
+
+  // ✅ disable/enable logic
+  if (data.status !== "waiting") {
+    upBtn.disabled = true;
+    downBtn.disabled = true;
+  } else {
+    upBtn.disabled = false;
+    downBtn.disabled = false;
+  }
+
+  if (myChoice) {
+    document.getElementById("myBet").innerText =
+      `Your Bet: ${myChoice.toUpperCase()}`;
+  }
+
+  if (data.result && !resultPlayed) {
+    resultPlayed = true;
+
+    if (myChoice === data.result) {
+      winSound.play();
+    } else if (myChoice) {
+      loseSound.play();
+    }
+  }
+
+  console.log("MY:", myChoice, "RESULT:", data.result);
+
+  if (data.status === "waiting") {
+    resultPlayed = false;
+  }
+
+  // ✅ reset join flag
+  if (data.status === "waiting") {
+    hasJoined = false;
+  }
+
+  const historyDiv = document.getElementById("history");
+
+  if (data.history) {
+  historyDiv.innerHTML = data.history
+      .map(h => h === "up" ? "📈" : "📉")
+      .join(" ");
+  }
+  const upCount = data.players.filter(p => p.choice === "up").length;
+  const downCount = data.players.filter(p => p.choice === "down").length;
+
+  document.getElementById("summary").innerText =
+    `📈 UP: ${upCount} | 📉 DOWN: ${downCount}`;
+
+  const playersDiv = document.getElementById("playersList");
+
+  if (data.players) {
+    playersDiv.innerHTML = data.players
+      .slice(0, 10)
+      .map(p => {
+        const isMe = p.id === userId;
+
+        const name = p.isBot
+          ? "🤖 Bot"
+          : isMe
+          ? "⭐ YOU"
+          : "🧑 " + p.id;
+
+        const color = p.choice === "up" ? "lime" : "red";
+        const bg = isMe ? "rgba(255,255,0,0.2)" : "transparent";
+
+        return `<div style="
+          color:${color};
+          background:${bg};
+          padding:5px;
+          border-radius:5px;
+        ">
+          ${name} - ${p.amount}
+        </div>`;
+      })
+      .join("");
+  }
+
+
+
+  if (data.result && !resultPlayed) {
+    resultPlayed = true;
+
+    console.log("MY:", myChoice, "RESULT:", data.result);
+
+    if (myChoice === data.result) {
+      winSound.currentTime = 0;
+      winSound.play().catch(() => {});
+    } else if (myChoice) {
+      loseSound.currentTime = 0;
+      loseSound.play().catch(() => {});
+    }
+  }
+
+  if (data.status === "waiting") {
+    resultPlayed = false;
+  }
+});
+
+socket.on("priceUpdate", (price) => {
+  console.log("PRICE:", price);
+
+  priceData.push(price);
+  labels.push("");
+
+  // keep last 30 points
+  if (priceData.length > 30) {
+    priceData.shift();
+    labels.shift();
+  }
+
+  chart.update();
+});
+
+// create user
+fetch(`${API}/create-user?id=${userId}`)
+  .then(res => res.json())
+  .then(data => {
+    document.getElementById("user").innerText = data.id;
+    document.getElementById("balance").innerText = data.balance;
+  });
+
+// join game
+function join(choice) {
+  if (hasJoined) return;
+
+  const amount = document.getElementById("amount").value;
+
+  fetch(`${API}/join?id=${userId}&choice=${choice}&amount=${amount}`)
+    .then(res => res.json())
+    .then(data => {
+      if (data.error) {
+        alert(data.error);
+      } else {
+        hasJoined = true;
+        myChoice = choice;
+
+        document.getElementById("clickSound").play(); // 🔊 click sound
+
+        loadBalance();
+      }
+    });
+}
+
+// load balance
+function loadBalance() {
+  fetch(`${API}/balance?id=${userId}`)
+    .then(res => res.json())
+    .then(data => {
+      document.getElementById("balance").innerText = data.balance;
+    });
+}
+
+function loadLeaderboard() {
+  fetch(`${API}/leaderboard`)
+    .then(res => res.json())
+    .then(data => {
+      const board = document.getElementById("leaderboard");
+
+      board.innerHTML = data.map((user, i) => {
+        return `${i + 1}. ${user.id} - ${user.balance.toFixed(2)}<br>`;
+      }).join("");
+    });
+}
+
+
+setInterval(() => {
+loadLeaderboard();
+}, 2000);
+
+</script>
+
+</body>
+</html>
